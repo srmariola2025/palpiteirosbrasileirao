@@ -22,6 +22,10 @@ import { AdminPanel } from "./components/AdminPanel";
 import { MatchRow } from "./components/MatchRow";
 import { SecretModal } from "./components/SecretModal";
 import { RecentSlips } from "./components/RecentSlips";
+import { OffSeasonLanding } from "./components/OffSeasonLanding";
+
+// Data oficial de início do Brasileirão 2027 (Quarta-feira, 27 de janeiro de 2027 - Horário de Brasília)
+const SEASON_2027_START = new Date("2027-01-27T00:00:00-03:00");
 
 // Firebase Integration imports
 import { onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
@@ -330,27 +334,35 @@ export default function App() {
   };
 
   const currentActiveTime = getActiveCurrentTime();
+  const isOffSeason = currentActiveTime.getTime() < SEASON_2027_START.getTime();
+  const showOffSeasonLanding = isOffSeason && !showSimulator;
 
-  // Computa a rodada ativa dinamicamente baseado nos jogos que já aconteceram (2h de duração)
+  // Computa a rodada ativa dinamicamente: assim que o último jogo de uma rodada tem seus palpites encerrados (horário de início atingido), passa imediatamente para a próxima rodada!
   const computeDynamicActiveRound = (): number => {
     for (let r = 1; r <= 38; r++) {
       const rMatches = matchesState[r] || [];
       if (rMatches.length === 0) continue;
       
-      const isAllCompleted = rMatches.every(m => {
+      const isAllLocked = rMatches.every(m => {
         const kickoff = new Date(`${m.date}T${m.time}:00-03:00`);
-        const completedTime = kickoff.getTime() + (2 * 60 * 60 * 1000); // 2 horas de jogo
-        return currentActiveTime.getTime() >= completedTime;
+        return currentActiveTime.getTime() >= kickoff.getTime();
       });
       
-      if (!isAllCompleted) {
+      if (!isAllLocked) {
         return r;
       }
     }
-    return 38; // Default para a última rodada se tudo acabou
+    return 38; // Default para a última rodada se tudo já foi encerrado
   };
 
   const dynamicActiveRound = computeDynamicActiveRound();
+
+  // Sincroniza a rodada selecionada com a rodada ativa quando o simulador não estiver aberto
+  useEffect(() => {
+    if (!showSimulator) {
+      setSelectedRound(dynamicActiveRound);
+    }
+  }, [dynamicActiveRound, showSimulator]);
   
   // Se o painel de administrador/simulador estiver aberto, foca na rodada selecionada pelo admin.
   // Caso contrário, foca estritamente na rodada ativa calculada.
@@ -1044,10 +1056,22 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-taca-brasileirao text-neutral-900 py-6 px-4 md:py-10 select-none flex flex-col items-center justify-start relative">
-      {/* Visual field outline decoration */}
-      <div className="absolute inset-x-0 top-0 h-4 bg-green-900/30 border-b border-white/5 pointer-events-none" />
-      <div className="absolute inset-x-0 bottom-0 h-4 bg-green-900/30 border-t border-white/5 pointer-events-none" />
+    <>
+      {showOffSeasonLanding ? (
+        <OffSeasonLanding
+          currentTime={currentActiveTime}
+          targetDate={SEASON_2027_START}
+          formattedTime={formatTimeToShow(currentActiveTime)}
+          onTrophyClick={handleTrophyClick}
+          recentSlips={recentSlips}
+          allMatches={allMatchesCombined}
+          onDeleteSlip={handleDeleteSlip}
+        />
+      ) : (
+        <div className="min-h-screen bg-taca-brasileirao text-neutral-900 py-6 px-4 md:py-10 select-none flex flex-col items-center justify-start relative">
+          {/* Visual field outline decoration */}
+          <div className="absolute inset-x-0 top-0 h-4 bg-green-900/30 border-b border-white/5 pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-4 bg-green-900/30 border-t border-white/5 pointer-events-none" />
 
       {/* Main Single-View Layout Container */}
       <div className="w-full max-w-xl mx-auto space-y-6 relative z-10">
@@ -1335,6 +1359,8 @@ export default function App() {
           }}
         />
       )}
+        </div>
+      )}
 
       {/* Password Prompt modal for mobile-friendly and iframe bypass compatibility */}
       {passwordModalOpen && (
@@ -1403,6 +1429,6 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
